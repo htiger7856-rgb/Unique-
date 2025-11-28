@@ -1,0 +1,594 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Colorful Billing — Invoice App</title>
+
+  <!-- PWA -->
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#0f172a">
+
+  <!-- jsPDF & html2canvas (for PDF download) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+
+  <!-- Styles: colorful, modern & responsive -->
+  <style>
+    :root{
+      --bg: linear-gradient(135deg,#fdfbfb 0%, #ebedee 100%);
+      --card: #ffffff;
+      --accent1: #7c3aed;
+      --accent2: #06b6d4;
+      --muted: #6b7280;
+      --glass: rgba(255,255,255,0.8);
+      --success: #10b981;
+    }
+    *{box-sizing:border-box}
+    body{
+      margin:0;
+      font-family:Inter, system-ui, Arial;
+      background: var(--bg);
+      color:#0f172a;
+      padding:20px;
+    }
+
+    header{
+      display:flex; align-items:center; justify-content:space-between;
+      gap:12px; margin-bottom:18px;
+    }
+    .brand{
+      display:flex; align-items:center; gap:12px;
+    }
+    .logo{
+      width:56px;height:56px;border-radius:12px;
+      background: linear-gradient(135deg,var(--accent1),var(--accent2));
+      display:flex;align-items:center;justify-content:center;color:white;font-weight:700;font-size:20px;
+      box-shadow: 0 8px 18px rgba(12,12,60,0.12);
+    }
+    h1{margin:0;font-size:20px}
+    .subtitle{color:var(--muted);font-size:13px;margin-top:2px}
+
+    main{display:grid;grid-template-columns: 420px 1fr;gap:18px;align-items:start;}
+    @media (max-width:900px){ main{grid-template-columns:1fr} .sidebar{order:2} .workspace{order:1} }
+
+    .card{
+      background:var(--card); border-radius:14px; padding:16px;
+      box-shadow: 0 8px 30px rgba(12,12,60,0.06);
+    }
+
+    /* LEFT SIDEBAR (Products) */
+    .sidebar .title{display:flex;justify-content:space-between;align-items:center}
+    label{display:block;font-size:13px;color:var(--muted); margin-top:8px}
+    input[type="text"], input[type="number"], select {
+      width:100%; padding:10px;border-radius:10px;border:1px solid #e6e9ef;margin-top:6px;
+      font-size:14px;
+    }
+    .row{display:flex;gap:8px}
+    .btn{
+      display:inline-flex;align-items:center;gap:8px;padding:10px 12px;border-radius:10px;border:none;cursor:pointer;
+      background:linear-gradient(90deg,var(--accent1),var(--accent2)); color:white; font-weight:600;
+    }
+    .btn.ghost{background:transparent;color:var(--accent1);border:1px dashed rgba(124,58,237,0.15);}
+
+    .product-list{margin-top:12px; max-height:360px; overflow:auto;}
+    .product-item{
+      display:flex;justify-content:space-between;align-items:center;padding:10px;border-radius:10px;margin-bottom:8px;
+      background: linear-gradient(180deg, rgba(12,12,60,0.02), rgba(12,12,60,0.01));
+    }
+    .product-meta{display:flex;gap:12px;align-items:center}
+    .p-name{font-weight:600}
+    .p-rate{color:var(--muted);font-size:13px}
+
+    .small {font-size:13px;color:var(--muted)}
+
+    /* RIGHT WORKSPACE (Invoice) */
+    .workspace .controls{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+    .invoice-table{width:100%;border-collapse:collapse;margin-top:12px}
+    .invoice-table th, .invoice-table td{padding:10px;border-bottom:1px solid #eef2f7;text-align:left}
+    .invoice-footer{display:flex;justify-content:space-between;align-items:center;margin-top:12px}
+
+    .badge{background: linear-gradient(90deg,#fef3c7,#fde68a); padding:6px 10px;border-radius:999px;font-weight:700;}
+
+    /* Invoice printable area (for PDF capture) */
+    #invoicePreview{
+      background: white; padding:18px;border-radius:12px; box-shadow: 0 10px 30px rgba(12,12,60,0.06);
+      width:800px; max-width:100%;
+    }
+    .inv-header{display:flex;justify-content:space-between;align-items:center}
+    .biz-name{font-size:20px;font-weight:800; color:var(--accent1)}
+    .inv-meta{color:var(--muted); text-align:right}
+    .inv-lines{margin-top:16px}
+    .inv-lines th{background:transparent;color:var(--muted);font-weight:700}
+    .inv-total{display:flex;justify-content:flex-end;margin-top:10px;gap:12px;align-items:center}
+    .big-total{font-size:22px;font-weight:900;color:var(--accent2)}
+
+    /* small helpers */
+    .muted{color:var(--muted)}
+    .flex{display:flex;gap:10px;align-items:center}
+    .spacer{flex:1}
+
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <div class="logo">CB</div>
+    <div>
+      <h1>Colorful Billing</h1>
+      <div class="subtitle">Fast invoices • Offline-ready • PDF download</div>
+    </div>
+  </div>
+
+  <div class="flex">
+    <div class="small muted">Business name:</div>
+    <input id="bizName" type="text" placeholder="Enter business name" style="padding:8px;border-radius:8px;border:1px solid #e6e9ef" />
+    <button class="btn ghost" id="saveBiz">Save</button>
+  </div>
+</header>
+
+<main>
+  <!-- SIDEBAR: Products -->
+  <aside class="sidebar card">
+    <div class="title">
+      <div>
+        <div style="font-weight:800">Products</div>
+        <div class="small muted">Add / edit / remove • Search</div>
+      </div>
+      <div><button class="btn" id="importSample">Import Sample</button></div>
+    </div>
+
+    <label>Product name</label>
+    <input id="pName" type="text" placeholder="e.g. Chocolate Bar">
+
+    <label>Rate (per unit)</label>
+    <input id="pRate" type="number" min="0" placeholder="e.g. 120">
+
+    <div style="display:flex;gap:8px;margin-top:10px">
+      <button class="btn" id="addUpdateProduct">Add Product</button>
+      <button class="btn ghost" id="clearInputs">Clear</button>
+    </div>
+
+    <label style="margin-top:14px">Search products</label>
+    <input id="searchProducts" type="text" placeholder="Type name to search" />
+
+    <div class="product-list" id="productList"></div>
+  </aside>
+
+  <!-- WORKSPACE: Invoice -->
+  <section class="workspace">
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <div>
+          <div style="font-weight:800">Create Invoice</div>
+          <div class="small muted">Search product → set qty & discount → add to invoice</div>
+        </div>
+
+        <div class="small muted">Saved invoices: <span id="savedInvCount">0</span></div>
+      </div>
+
+      <div style="margin-top:12px" class="controls">
+        <input id="invSearch" type="text" placeholder="Search product to add" style="width:300px" />
+        <input id="invQty" type="number" value="1" min="1" style="width:100px" />
+        <input id="invDisc" type="number" value="0" min="0" max="100" style="width:120px" />
+        <button class="btn" id="addToInvoiceBtn">Add to Invoice</button>
+
+        <div class="spacer"></div>
+
+        <button class="btn ghost" id="clearInvoiceBtn">Clear Bill</button>
+        <button class="btn" id="downloadPdfBtn">Download PDF</button>
+      </div>
+
+      <div style="margin-top:12px; overflow:auto">
+        <table class="invoice-table" id="invoiceTable" style="width:100%">
+          <thead>
+            <tr>
+              <th>Product</th>
+              <th>Rate</th>
+              <th>Qty</th>
+              <th>Discount %</th>
+              <th>Total</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="invoiceBody"></tbody>
+        </table>
+      </div>
+
+      <div class="invoice-footer">
+        <div class="small muted">Tip: Click product name to edit line item</div>
+        <div style="text-align:right">
+          <div class="small muted">Sub total: <span id="subTotal">0</span></div>
+          <div class="big-total" id="grandTotal">0</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- invoice preview (used for PDF rendering) -->
+    <div style="margin-top:18px">
+      <div id="invoicePreview" class="card">
+        <div class="inv-header">
+          <div>
+            <div class="biz-name" id="previewBiz">Your Business Name</div>
+            <div class="muted">Address line 1 • Phone: 0000000000</div>
+          </div>
+          <div class="inv-meta">
+            <div>Invoice #: <span id="previewInvNo">INV-001</span></div>
+            <div>Date: <span id="previewDate"></span></div>
+          </div>
+        </div>
+
+        <table class="inv-lines" style="width:100%; margin-top:12px;">
+          <thead>
+            <tr>
+              <th style="text-align:left">Item</th>
+              <th style="text-align:right">Rate</th>
+              <th style="text-align:right">Qty</th>
+              <th style="text-align:right">Discount</th>
+              <th style="text-align:right">Amount</th>
+            </tr>
+          </thead>
+          <tbody id="previewLines"></tbody>
+        </table>
+
+        <div class="inv-total">
+          <div style="flex:1"></div>
+          <div style="text-align:right">
+            <div class="small muted">Subtotal: <span id="previewSub">0</span></div>
+            <div style="font-weight:800; font-size:18px; margin-top:8px;">Total: <span id="previewTotal">0</span></div>
+          </div>
+        </div>
+
+        <div style="margin-top:16px" class="small muted">Thank you for your business!</div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+/*
+  App logic (improved):
+  - products stored in localStorage: key 'cb_products' (each product has an `id`)
+  - invoice lines stored in memory until downloaded/cleared
+  - saved invoices counter stored
+  - PDF generation uses html2canvas + jsPDF: canvas -> image -> add to PDF, then save file
+*/
+
+const ls = window.localStorage;
+let products = JSON.parse(ls.getItem('cb_products') || '[]') || [];
+// Normalize products to ensure each product has an id
+products = products.map(p => {
+  if(!p.id) p.id = 'p_' + Date.now().toString(36) + '_' + Math.floor(Math.random()*1000);
+  return p;
+});
+let bizName = ls.getItem('cb_biz') || '';
+let invoice = [];
+let invoiceCounter = Number(ls.getItem('cb_invCount') || '0');
+
+const elements = {
+  pName: document.getElementById('pName'),
+  pRate: document.getElementById('pRate'),
+  addUpdateProduct: document.getElementById('addUpdateProduct'),
+  productList: document.getElementById('productList'),
+  searchProducts: document.getElementById('searchProducts'),
+  importSample: document.getElementById('importSample'),
+  clearInputs: document.getElementById('clearInputs'),
+  bizName: document.getElementById('bizName'),
+  saveBiz: document.getElementById('saveBiz'),
+
+  invSearch: document.getElementById('invSearch'),
+  invQty: document.getElementById('invQty'),
+  invDisc: document.getElementById('invDisc'),
+  addToInvoiceBtn: document.getElementById('addToInvoiceBtn'),
+  invoiceBody: document.getElementById('invoiceBody'),
+  subTotal: document.getElementById('subTotal'),
+  grandTotal: document.getElementById('grandTotal'),
+  clearInvoiceBtn: document.getElementById('clearInvoiceBtn'),
+  downloadPdfBtn: document.getElementById('downloadPdfBtn'),
+  savedInvCount: document.getElementById('savedInvCount'),
+
+  previewBiz: document.getElementById('previewBiz'),
+  previewInvNo: document.getElementById('previewInvNo'),
+  previewDate: document.getElementById('previewDate'),
+  previewLines: document.getElementById('previewLines'),
+  previewSub: document.getElementById('previewSub'),
+  previewTotal: document.getElementById('previewTotal')
+};
+
+elements.bizName.value = bizName;
+elements.savedInvCount.textContent = invoiceCounter;
+
+// --- PRODUCT MANAGEMENT ---
+function saveProducts(){ ls.setItem('cb_products', JSON.stringify(products)); }
+function renderProducts(){
+  const q = elements.searchProducts.value.trim().toLowerCase();
+  elements.productList.innerHTML = '';
+  const list = products.filter(p => p.name.toLowerCase().includes(q) || q === '');
+  if(list.length === 0){
+    elements.productList.innerHTML = '<div class="small muted" style="padding:10px">No products found</div>';
+    return;
+  }
+  list.forEach((p) => {
+    const idx = products.findIndex(pr => pr.id === p.id);
+    const el = document.createElement('div');
+    el.className = 'product-item';
+    el.innerHTML = `
+      <div class="product-meta">
+        <div>
+          <div class="p-name">${escapeHtml(p.name)}</div>
+          <div class="p-rate">PKR ${Number(p.rate).toFixed(2)}</div>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <button class="btn ghost" data-edit="${p.id}">Edit</button>
+        <button class="btn" data-delete="${p.id}">Delete</button>
+      </div>
+    `;
+    elements.productList.appendChild(el);
+  });
+}
+
+// add or update product
+let editingId = null;
+elements.addUpdateProduct.addEventListener('click', () => {
+  const name = elements.pName.value.trim();
+  const rate = Number(elements.pRate.value || 0);
+  if(!name || rate <= 0){ alert('Enter product name and valid rate'); return; }
+
+  if(editingId){
+    const idx = products.findIndex(p => p.id === editingId);
+    if(idx !== -1){
+      products[idx].name = name;
+      products[idx].rate = rate;
+    }
+    editingId = null;
+    elements.addUpdateProduct.textContent = 'Add Product';
+  } else {
+    const newProd = { id: 'p_' + Date.now().toString(36) + '_' + Math.floor(Math.random()*1000), name, rate };
+    products.push(newProd);
+  }
+  elements.pName.value = ''; elements.pRate.value = '';
+  saveProducts(); renderProducts();
+});
+
+// delegate product list clicks
+elements.productList.addEventListener('click', (ev)=>{
+  const t = ev.target;
+  const editId = t.getAttribute('data-edit');
+  const delId = t.getAttribute('data-delete');
+  if(editId){
+    const prod = products.find(p => p.id === editId);
+    if(prod){
+      elements.pName.value = prod.name;
+      elements.pRate.value = prod.rate;
+      editingId = prod.id;
+      elements.addUpdateProduct.textContent = 'Update';
+    }
+  }
+  if(delId){
+    if(confirm('Delete product?')) {
+      const idx = products.findIndex(p => p.id === delId);
+      if(idx !== -1){
+        products.splice(idx,1); saveProducts(); renderProducts();
+      }
+    }
+  }
+});
+
+elements.searchProducts.addEventListener('input', renderProducts);
+
+elements.clearInputs.addEventListener('click', ()=>{
+  elements.pName.value = ''; elements.pRate.value = '';
+  editingId = null; elements.addUpdateProduct.textContent = 'Add Product';
+});
+
+// sample import
+elements.importSample.addEventListener('click', ()=>{
+  const sample = [
+    {name:'Notebook', rate:120},
+    {name:'Pen', rate:15},
+    {name:'Bottle', rate:250},
+    {name:'Chocolate Bar', rate:55},
+  ].map(p => ({ id: 'p_' + Date.now().toString(36) + '_' + Math.floor(Math.random()*1000) , ...p }));
+  products = products.concat(sample);
+  saveProducts(); renderProducts();
+});
+
+// --- BUSINESS NAME ---
+elements.saveBiz.addEventListener('click', ()=>{
+  const v = elements.bizName.value.trim() || 'Your Business';
+  ls.setItem('cb_biz', v);
+  elements.previewBiz.textContent = v;
+  alert('Business name saved');
+});
+
+// --- INVOICE LOGIC ---
+function findProductByName(query){
+  if(!query) return null;
+  query = query.trim().toLowerCase();
+  // prefer exact match, fallback to contains
+  return products.find(p => p.name.toLowerCase() === query)
+      || products.find(p => p.name.toLowerCase().includes(query));
+}
+
+elements.addToInvoiceBtn.addEventListener('click', ()=>{
+  const q = elements.invSearch.value.trim();
+  const p = findProductByName(q);
+  if(!p){ alert('Product not found'); return; }
+  const qty = Number(elements.invQty.value) || 1;
+  const disc = Number(elements.invDisc.value) || 0;
+  const amountBefore = Number(p.rate) * qty;
+  const amount = amountBefore * (1 - disc / 100);
+  invoice.push({
+    name: p.name, rate: Number(p.rate), qty, disc, total: Number(amount.toFixed(2))
+  });
+  elements.invSearch.value = ''; elements.invQty.value = 1; elements.invDisc.value = 0;
+  renderInvoice();
+});
+
+function renderInvoice(){
+  elements.invoiceBody.innerHTML = '';
+  let sub = 0;
+  invoice.forEach((line, idx)=>{
+    sub += line.total;
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td><a href="#" class="line-name" data-idx="${idx}">${escapeHtml(line.name)}</a></td>
+      <td>PKR ${line.rate.toFixed(2)}</td>
+      <td>${line.qty}</td>
+      <td>${line.disc}%</td>
+      <td>PKR ${line.total.toFixed(2)}</td>
+      <td>
+        <button class="btn ghost" data-edit="${idx}">Edit</button>
+        <button class="btn" data-remove="${idx}">Remove</button>
+      </td>
+    `;
+    elements.invoiceBody.appendChild(tr);
+  });
+  elements.subTotal.textContent = 'PKR ' + sub.toFixed(2);
+  elements.grandTotal.textContent = 'PKR ' + sub.toFixed(2);
+
+  // update preview
+  updatePreview(sub);
+}
+
+// edit / remove line handling
+elements.invoiceBody.addEventListener('click', (ev)=>{
+  const edit = ev.target.getAttribute('data-edit');
+  const remove = ev.target.getAttribute('data-remove');
+  if(edit !== null){
+    const idx = Number(edit);
+    const line = invoice[idx];
+    const newQty = prompt('New quantity', line.qty);
+    if(newQty !== null){
+      invoice[idx].qty = Number(newQty) || line.qty;
+      invoice[idx].total = Number((invoice[idx].rate * invoice[idx].qty * (1 - invoice[idx].disc/100)).toFixed(2));
+      renderInvoice();
+    }
+  }
+  if(remove !== null){
+    const idx = Number(remove);
+    if(confirm('Remove line item?')){
+      invoice.splice(idx,1); renderInvoice();
+    }
+  }
+});
+
+// click product name to quickly edit line (alternate)
+elements.invoiceBody.addEventListener('click', (ev)=>{
+  if(ev.target.matches('.line-name')){
+    ev.preventDefault();
+    const idx = Number(ev.target.getAttribute('data-idx'));
+    const line = invoice[idx];
+    const newRate = prompt('Edit rate', line.rate);
+    if(newRate !== null){
+      invoice[idx].rate = Number(newRate) || line.rate;
+      invoice[idx].total = Number((invoice[idx].rate * invoice[idx].qty * (1 - invoice[idx].disc/100)).toFixed(2));
+      renderInvoice();
+    }
+  }
+});
+
+elements.clearInvoiceBtn.addEventListener('click', ()=>{
+  if(confirm('Clear invoice?')){ invoice = []; renderInvoice(); }
+});
+
+// prepare invoice preview area for PDF
+function updatePreview(sub){
+  const biz = ls.getItem('cb_biz') || 'Your Business Name';
+  elements.previewBiz.textContent = biz;
+  const invNo = 'INV-' + String(invoiceCounter + 1).padStart(3,'0');
+  elements.previewInvNo.textContent = invNo;
+  elements.previewDate.textContent = new Date().toLocaleDateString();
+  elements.previewLines.innerHTML = '';
+  invoice.forEach(l => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td style="padding:8px 0">${escapeHtml(l.name)}</td>
+      <td style="padding:8px 0;text-align:right">PKR ${l.rate.toFixed(2)}</td>
+      <td style="padding:8px 0;text-align:right">${l.qty}</td>
+      <td style="padding:8px 0;text-align:right">${l.disc}%</td>
+      <td style="padding:8px 0;text-align:right">PKR ${l.total.toFixed(2)}</td>
+    `;
+    elements.previewLines.appendChild(tr);
+  });
+  elements.previewSub.textContent = 'PKR ' + sub.toFixed(2);
+  elements.previewTotal.textContent = 'PKR ' + sub.toFixed(2);
+}
+
+// --- PDF DOWNLOAD (no print window) ---
+elements.downloadPdfBtn.addEventListener('click', async ()=>{
+  if(invoice.length === 0){ alert('Invoice empty'); return; }
+  // Update preview content
+  updatePreview(invoice.reduce((s,l)=>s+l.total,0));
+
+  // temporarily scale invoicePreview to typical A4 width for better quality
+  const node = document.getElementById('invoicePreview');
+
+  // use html2canvas to render
+  const originalBackground = node.style.background;
+  node.style.background = 'white'; // ensure white bg for PDF
+  try {
+    const canvas = await html2canvas(node, { scale: 2, useCORS: true });
+    const imgData = canvas.toDataURL('image/png', 1.0);
+
+    // Create PDF with jsPDF — landscape if wide, else portrait
+    const { jsPDF } = window.jspdf;
+    const pdf = new jsPDF('p', 'pt', 'a4');
+    const pageWidth = pdf.internal.pageSize.getWidth();
+    const pageHeight = pdf.internal.pageSize.getHeight();
+
+    // fit image into page while preserving ratio
+    const imgProps = { width: canvas.width, height: canvas.height };
+    const ratio = Math.min(pageWidth / imgProps.width, pageHeight / imgProps.height);
+    const imgWidth = imgProps.width * ratio;
+    const imgHeight = imgProps.height * ratio;
+    const marginTop = 20;
+    pdf.addImage(imgData, 'PNG', (pageWidth - imgWidth)/2, marginTop, imgWidth, imgHeight);
+
+    // Save file — downloaded to user's device
+    invoiceCounter += 1;
+    ls.setItem('cb_invCount', String(invoiceCounter));
+    elements.savedInvCount.textContent = invoiceCounter;
+
+    const fileName = (ls.getItem('cb_biz') || 'invoice') + '-' + ('INV' + String(invoiceCounter).padStart(3,'0')) + '.pdf';
+    pdf.save(fileName);
+
+    // Optionally store invoice summary locally (as "saved only" if you want)
+    const saved = JSON.parse(ls.getItem('cb_savedInvoices') || '[]');
+    saved.push({
+      id: invoiceCounter,
+      biz: ls.getItem('cb_biz') || '',
+      date: new Date().toISOString(),
+      items: invoice,
+      total: invoice.reduce((s,l)=>s+l.total,0)
+    });
+    ls.setItem('cb_savedInvoices', JSON.stringify(saved));
+
+    // After successful save, keep invoice in memory (or clear if you prefer)
+    alert('PDF downloaded: ' + fileName);
+  } catch (err) {
+    console.error(err);
+    alert('PDF export failed: ' + err.message);
+  } finally {
+    node.style.background = originalBackground;
+  }
+});
+
+// utility
+function escapeHtml(s){ return String(s).replace(/[&<>"']/g, function(m){ return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[m]; }); }
+
+// init
+renderProducts();
+renderInvoice();
+updatePreview(0);
+
+// register service worker
+if('serviceWorker' in navigator){
+  navigator.serviceWorker.register('service-worker.js').catch(e => console.warn('SW failed', e));
+}
+</script>
+
+</body>
+</html>
